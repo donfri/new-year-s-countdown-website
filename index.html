@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Midnight ball drop</title>
+<meta name="claude:search" content="A New Year's Eve countdown with a live clock in the viewer's own time zone, so midnight lands on time instead of on a delayed broadcast. A crystal ball slides down a tower through the last 60 seconds, then fireworks, confetti and a lit-up year. A pasted YouTube live stream can play in a panel beside the tower. Has a rehearsal button, sound and full screen. Also: new year clock, Times Square style ball drop, NYE timer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Figtree:wght@500;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;color-scheme:dark;color:#fff4f0;background:#17060f;font:500 17px/1.45 Figtree,system-ui,sans-serif;overflow:hidden}
+#stage{position:relative;height:100%;min-height:480px;overflow:hidden;background:linear-gradient(#17060f 0%,#430d2b 45%,#a92b48 78%,#f2745f 100%)}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#text{position:absolute;left:max(5vw,16px);top:max(4vh,16px);width:54vw;text-shadow:0 2px 14px #17060fcc}
+h1{margin:0;font:700 max(20px,2.4vw)/1.1 "Big Shoulders Display",Impact,sans-serif}
+#clock{font:900 max(64px,min(11.5vw,24vh))/.95 "Big Shoulders Display",Impact,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;margin:.08em 0 .06em}
+#clock small{font-size:.36em;margin-left:.15em}
+#zone{margin:0;font-size:max(17px,1.45vw)}
+#left{margin:.5em 0 .2em;font:700 max(26px,3.6vw)/1.05 "Big Shoulders Display",Impact,sans-serif;font-variant-numeric:tabular-nums;color:#a8fff0}
+#sync{margin:.6em 0 0;font-size:max(14px,1.1vw);max-width:48ch}
+#sync a{color:inherit}
+.final #clock{font-size:max(34px,min(5vw,10vh))}
+.final #left{font-size:max(130px,min(27vw,52vh));font-weight:900;line-height:.85}
+.party #clock{font-size:max(34px,min(5vw,10vh))}
+.party #left{font-size:max(60px,min(10.5vw,20vh));font-weight:900;line-height:.9;color:#fff}
+.final #sync,.party #sync{display:none}
+#bar{position:absolute;left:max(5vw,16px);bottom:max(16px,env(safe-area-inset-bottom));display:flex;gap:8px;flex-wrap:wrap;right:16px}
+button{min-height:max(44px,2.9vw);padding:0 1em;border:0;border-radius:6px;background:#17060f;color:#fff4f0;font:700 max(16px,1.05vw) Figtree,system-ui,sans-serif;cursor:pointer}
+button:hover{background:#430d2b}button[aria-pressed=true]{background:#a8fff0;color:#17060f}
+.idle{cursor:none}.idle #bar{opacity:0}#bar{transition:opacity .4s}
+:focus-visible{outline:3px solid #a8fff0;outline-offset:2px}
+#tv{position:absolute;left:33.5vw;bottom:4vh;width:min(35vw,60vh);aspect-ratio:16/9;border:0;background:#17060f;box-shadow:0 0 0 max(3px,.25vw) #17060f}
+#tv[hidden]{display:none}
+.live.party #left{font-size:max(52px,min(9vw,17vh))}
+.live #bar{right:auto;width:27vw}
+dialog{width:min(560px,calc(100vw - 32px));border:0;border-radius:8px;padding:24px;background:#fff4f0;color:#17060f}
+dialog::backdrop{background:#17060fb0}
+dialog h2{margin:0 0 8px;font:700 30px/1.1 "Big Shoulders Display",Impact,sans-serif}dialog p{margin:0 0 12px}
+dialog input{width:100%;min-height:44px;padding:0 12px;font:500 16px Figtree,system-ui,sans-serif;border:2px solid #17060f;border-radius:6px;background:#fff;color:#17060f}
+dialog div{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}dialog button{font-size:16px}#err{color:#a3123a;margin:8px 0 0}#err:empty{display:none}
+@media(max-width:760px),(max-aspect-ratio:1/1){#text{width:auto;right:16px;text-align:center;left:16px}#sync{margin-inline:auto}#clock{font-size:clamp(56px,19vw,150px)}.final #left{font-size:clamp(110px,34vw,260px)}.party #left{font-size:clamp(56px,17vw,140px)}#bar,.live #bar{left:16px;right:16px;width:auto;justify-content:center}#tv{left:50%;transform:translateX(-50%);bottom:124px;width:min(76vw,40vh)}button{padding:0 13px}}
+</style></head><body>
+<div id="stage"><canvas id="c" aria-hidden="true"></canvas>
+<div id="text"><h1 id="head">Your actual local time</h1><div id="clock" role="timer"></div><p id="zone"></p><p id="left"></p><p id="sync">Running on this device's clock.</p></div>
+<div id="bar"><button id="try">Rehearse the drop</button><button id="snd" aria-pressed="false">Sound off</button><button id="full">Full screen</button><button id="add">Add live stream</button></div>
+<iframe id="tv" title="Live stream" hidden allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<dialog id="dlg"><form id="form"><h2>Live stream</h2><p>Paste the YouTube link. It starts muted and stays saved on this device.</p><input id="link" type="text" aria-label="YouTube link" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><p id="err" role="alert"></p><div><button>Show stream</button><button type="button" id="rem">Remove stream</button><button type="button" id="can">Cancel</button></div></form></dialog></div>
+<script>{
+const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d'),stage=$('stage');
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const R=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+let off=0,sim=null; // off: correction to the device clock in ms; sim: rehearsal shift in ms
+const real=()=>Date.now()+off;
+
+// Time left until midnight (negative for the first six hours of the new year)
+function state(t){
+  const d=new Date(t),y=d.getFullYear(),start=+new Date(y,0,1);
+  return t-start<6*36e5?{rem:start-t,year:y}:{rem:+new Date(y+1,0,1)-t,year:y+1};
+}
+function now(){
+  const r=state(real());
+  if(sim!==null){
+    const s=state(real()+sim);
+    if(s.rem<-25000||(r.rem<120000&&r.rem>-60000))endSim();else return s;
+  }
+  return r;
+}
+function endSim(){sim=null;$('try').textContent='Rehearse the drop';parts=[];rockets=[];conf=[];stopSong()}
+
+/* ---------- text ---------- */
+const tf=new Intl.DateTimeFormat([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
+const df=new Intl.DateTimeFormat([],{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+const zf=new Intl.DateTimeFormat([],{timeZoneName:'long'});
+const pl=(n,w)=>n+' '+w+(n===1?'':'s');
+let lastKey='';
+function text(s){
+  const t=new Date(real()),n=Math.ceil(s.rem/1000),key=Math.floor(t/1000)+'|'+n+'|'+(sim!==null);
+  if(key===lastKey)return;lastKey=key;
+  let h='';for(const p of tf.formatToParts(t))h+=p.type==='dayPeriod'?`<small>${p.value}</small>`:p.type==='literal'&&!p.value.trim()?'':p.value;
+  $('clock').innerHTML=h;
+  $('zone').textContent=df.format(t)+', '+(zf.formatToParts(t).find(p=>p.type==='timeZoneName')||{value:'local time'}).value;
+  const party=s.rem<=0,fin=!party&&n<=60;
+  stage.classList.toggle('party',party);stage.classList.toggle('final',fin);
+  $('head').textContent=sim!==null?'Rehearsal. The clock below is still the real time.':'Your actual local time';
+  if(party)$('left').textContent='Happy New Year '+s.year;
+  else if(fin)$('left').textContent=n;
+  else{
+    const D=Math.floor(n/86400),H=Math.floor(n/3600)%24,M=Math.floor(n/60)%60,S=n%60;
+    $('left').textContent=[D&&pl(D,'day'),(D||H)&&pl(H,'hour'),pl(M,'minute'),pl(S,'second')].filter(Boolean).join(' ')+' to '+s.year;
+  }
+  if(fin&&n<=10)beep(n===1?1320:880,.12);
+}
+
+/* ---------- scene ---------- */
+let W,H,dpr,city,wide,px,top_,bot,r,parts=[],rockets=[],conf=[],cityYear=0,lit=false;
+function layout(){
+  // Draw in units of a 1280-wide scene so a 4K TV gets the same picture, bigger; cap pixels so TV browsers stay smooth
+  const cw=stage.clientWidth,k=Math.max(1,cw/1280);W=cw/k;H=stage.clientHeight/k;
+  dpr=Math.min((devicePixelRatio||1)*k,2);
+  cv.width=W*dpr;cv.height=H*dpr;wide=W>760&&W>H;cityYear=0;place();
+}
+function place(){
+  px=wide?W*.78:W/2;r=wide?Math.min(W*.075,H*.11):Math.min(W*.13,H*.07);
+  bot=H*(wide?.68:.76)-r;
+  if(!wide&&stage.classList.contains('live')){bot=H*.6-r;top_=H*.4+r;return}
+  top_=wide?H*.05+r:Math.min(H*.53+r,bot-r*1.5);
+}
+function buildings(q,seed,base,minH,maxH,w,body,win,p){
+  let s=seed,rn=()=>(s=(s*16807)%2147483647)/2147483647;
+  for(let x=-10;x<W;){
+    const bw=w*(.6+rn()*.8),bh=minH+rn()*(maxH-minH),y=H-base-bh;
+    q.fillStyle=body;q.fillRect(x,y,bw+1,H);
+    const k=rn();
+    if(k<.25){q.fillRect(x+bw*.2,y-bh*.09,bw*.6,bh*.1);q.fillRect(x+bw*.48,y-bh*.25,2,bh*.2)}
+    else if(k<.45){q.beginPath();q.moveTo(x,y);q.quadraticCurveTo(x+bw/2,y-bw*.6,x+bw,y);q.fill()}
+    q.fillStyle='#ffffff12';q.fillRect(x,y,bw*.12,H);
+    q.fillStyle=win;for(let a=x+7;a<x+bw-7;a+=9)for(let b=y+9;b<H;b+=13)if(rn()<p)q.fillRect(a,b,4,6);
+    x+=bw;
+  }
+}
+function drawCity(year,on){
+  cityYear=year;lit=on;city=document.createElement('canvas');city.width=cv.width;city.height=cv.height;
+  const q=city.getContext('2d');q.scale(dpr,dpr);
+  buildings(q,77,0,H*.16,H*.36,W/16+20,'#7c2140','#ffc2a055',.18);
+  buildings(q,4211,0,H*.1,H*.25,W/12+24,'#4a1130','#ffd9b0aa',.24);
+  // tower under the pole
+  const ty=bot+r+8,tw=r*2.5;
+  q.fillStyle='#260818';q.fillRect(px-tw/2,ty,tw,H);q.fillRect(px-tw*.6,ty+r*1.25,tw*1.2,H);
+  q.fillStyle='#ffffff14';q.fillRect(px-tw/2,ty,tw*.08,H);
+  q.fillStyle='#ffd9b088';for(let a=px-tw*.5;a<px+tw*.48;a+=11)for(let b=ty+r*1.5;b<H;b+=15)if((a*7+b*13|0)%3)q.fillRect(a,b,5,8);
+  q.fillStyle=on?'#a8fff0':'#3d0f27';q.fillRect(px-tw*.46,ty+r*.1,tw*.92,r*1.05);
+  q.fillStyle=on?'#17060f':'#a4536b';q.font=`900 ${r*1.05}px "Big Shoulders Display",Impact,sans-serif`;q.textAlign='center';q.textBaseline='middle';
+  q.fillText(year,px,ty+r*.66);
+  // pole
+  const m=q.createLinearGradient(px-4,0,px+4,0);m.addColorStop(0,'#ffe9e2');m.addColorStop(1,'#7c4a58');
+  q.fillStyle=m;q.fillRect(px-3,top_-r*1.15,6,ty-top_+r*1.15);
+  // near rooftops
+  buildings(q,991,0,H*.03,H*.1,W/9+30,'#17060f','#ffd9b066',.1);
+}
+// crystal ball: subdivided icosahedron
+const faces=(()=>{
+  const p=(1+Math.sqrt(5))/2,V=[[-1,p,0],[1,p,0],[-1,-p,0],[1,-p,0],[0,-1,p],[0,1,p],[0,-1,-p],[0,1,-p],[p,0,-1],[p,0,1],[-p,0,-1],[-p,0,1]];
+  const u=v=>{const l=Math.hypot(...v);return v.map(a=>a/l)},m=(a,b)=>u([a[0]+b[0],a[1]+b[1],a[2]+b[2]]);
+  let F='0,11,5 0,5,1 0,1,7 0,7,10 0,10,11 1,5,9 5,11,4 11,10,2 10,7,6 7,1,8 3,9,4 3,4,2 3,2,6 3,6,8 3,8,9 4,9,5 2,4,11 6,2,10 8,6,7 9,8,1'.split(' ').map(f=>f.split(',').map(i=>u(V[i])));
+  for(let i=0;i<2;i++)F=F.flatMap(([a,b,c])=>{const x=m(a,b),y=m(b,c),z=m(c,a);return[[a,x,z],[b,y,x],[c,z,y],[x,y,z]]});
+  return F.map(f=>({f,h:Math.random()}));
+})();
+function ball(x,y,t,hot){
+  const glow=g.createRadialGradient(x,y,r*.6,x,y,r*(hot?3:2.1));
+  glow.addColorStop(0,hot?'#c8fff6aa':'#a8fff066');glow.addColorStop(1,'#a8fff000');
+  g.fillStyle=glow;g.fillRect(x-r*3,y-r*3,r*6,r*6);
+  const a=calm?0:t*.5,ca=Math.cos(a),sa=Math.sin(a),pal=[172,190,345,12,50];
+  for(const {f,h} of faces){
+    const q=f.map(([X,Y,Z])=>[X*ca+Z*sa,Y,Z*ca-X*sa]),z=q[0][2]+q[1][2]+q[2][2];
+    if(z<-.05)continue;
+    const nx=(q[0][0]+q[1][0]+q[2][0])/3,ny=(q[0][1]+q[1][1]+q[2][1])/3;
+    const tw=calm?.5:.5+.5*Math.sin(t*(1+h*2.5)+h*40),L=clamp(34+z*9-nx*14-ny*16+tw*22+(hot?8:0),18,97);
+    g.fillStyle=`hsl(${pal[h*5|0]} ${tw>.9?30:75}% ${L}%)`;
+    g.beginPath();for(const v of q)g.lineTo(x+v[0]*r,y+v[1]*r);g.closePath();g.fill();
+    g.strokeStyle='#17060f55';g.lineWidth=.7;g.stroke();
+  }
+  g.fillStyle='#ffe9e2';g.fillRect(x-r*.16,y-r*1.1,r*.32,r*.12);
+}
+/* ---------- fireworks ---------- */
+const cols=[168,185,345,8,42,55,320];
+function burst(x,y,big=1){
+  if(parts.length>2600)return;
+  const hue=cols[R(0,7)|0],two=cols[R(0,7)|0],kind=R(0,4)|0,n=calm?40:kind===1?60:110,v=Math.min(W,H)*R(.32,.5)*big;
+  for(let i=0;i<n;i++){
+    const a=kind===1?i/n*6.283:R(0,6.283),s=kind===1?v:v*Math.sqrt(Math.random())*(kind===2?.8:1),l=kind===2?R(2,3):R(1.1,1.9);
+    parts.push({x:calm?x+Math.cos(a)*s*.4:x,y:calm?y+Math.sin(a)*s*.4:y,vx:calm?0:Math.cos(a)*s,vy:calm?0:Math.sin(a)*s,l,m:l,h:kind===2?44:i%3?hue:two,w:kind===2?1.4:2.2});
+  }
+  parts.push({x,y,vx:0,vy:0,l:.22,m:.22,flash:v*.5});boom();
+}
+const spotX=()=>wide?(Math.random()<.65?R(.52,.98):R(.05,.55))*W:R(.08,.92)*W;
+function launch(){
+  const x=spotX(),ty=R(.1,wide?.5:.6)*H;
+  if(calm)return burst(x,ty);
+  rockets.push({x,y:H*.9,ty,vx:R(-25,25),v:H*R(.75,1)});
+}
+function works(dt){
+  g.globalCompositeOperation='lighter';g.lineCap='round';
+  for(const k of rockets){k.y-=k.v*dt;k.x+=k.vx*dt;g.strokeStyle='#ffd9b0';g.lineWidth=2;g.beginPath();g.moveTo(k.x,k.y);g.lineTo(k.x-k.vx*.05,k.y+H*.045);g.stroke();if(k.y<=k.ty){burst(k.x,k.y);k.dead=1}}
+  rockets=rockets.filter(k=>!k.dead);
+  const drag=Math.exp(-1.7*dt);
+  for(const p of parts){
+    p.l-=dt;if(p.l<=0)continue;
+    const q=p.l/p.m;
+    if(p.flash){if(calm)continue;const G=g.createRadialGradient(p.x,p.y,0,p.x,p.y,p.flash);G.addColorStop(0,`rgba(255,235,220,${q*.35})`);G.addColorStop(1,'rgba(255,235,220,0)');g.fillStyle=G;g.fillRect(p.x-p.flash,p.y-p.flash,p.flash*2,p.flash*2);continue}
+    p.vx*=drag;p.vy=p.vy*drag+(calm?0:75*dt);p.x+=p.vx*dt;p.y+=p.vy*dt;
+    g.strokeStyle=`hsla(${p.h},100%,${55+q*30}%,${Math.min(1,q*1.5)})`;g.lineWidth=p.w;
+    g.beginPath();g.moveTo(p.x,p.y);g.lineTo(p.x-p.vx*.09,p.y-p.vy*.09+.1);g.stroke();
+  }
+  parts=parts.filter(p=>p.l>0);g.globalCompositeOperation='source-over';
+}
+function confetti(dt,t){
+  for(const c of conf){c.y+=c.v*dt;c.x+=Math.sin(t*2+c.p)*30*dt;g.fillStyle=c.c;const w=c.s*Math.cos(t*c.k+c.p);g.fillRect(c.x-w/2,c.y,w,c.s*.6)}
+  conf=conf.filter(c=>c.y<H+20);
+}
+/* ---------- sound ---------- */
+let ac=null,on=false,song=[],noise;
+function tone(f,at,len,vol,type='triangle'){
+  const o=ac.createOscillator(),v=ac.createGain();o.type=type;o.frequency.value=f;
+  v.gain.setValueAtTime(0,at);v.gain.linearRampToValueAtTime(vol,at+.02);v.gain.exponentialRampToValueAtTime(.001,at+len);
+  o.connect(v).connect(ac.destination);o.start(at);o.stop(at+len+.05);return o;
+}
+function beep(f,l){if(on)tone(f,ac.currentTime,l,.25,'sine')}
+let lastBoom=0;
+function boom(){
+  if(!on||ac.currentTime-lastBoom<.09)return;lastBoom=ac.currentTime;
+  const s=ac.createBufferSource(),f=ac.createBiquadFilter(),v=ac.createGain(),t=ac.currentTime,L=R(.7,1.4);
+  s.buffer=noise;f.type='lowpass';f.frequency.setValueAtTime(R(700,1500),t);f.frequency.exponentialRampToValueAtTime(70,t+L);
+  v.gain.setValueAtTime(R(.25,.5),t);v.gain.exponentialRampToValueAtTime(.001,t+L);
+  s.connect(f).connect(v).connect(ac.destination);s.start(t);s.stop(t+L);
+}
+// Auld Lang Syne: [semitones from F4, beats]
+const tune=[[-5,1],[0,1.5],[0,.5],[0,1],[4,1],[2,1.5],[0,.5],[2,1],[4,1],[0,1.5],[0,.5],[4,1],[7,1],[9,3],[9,1],[7,1.5],[4,.5],[4,1],[0,1],[2,1.5],[0,.5],[2,1],[4,1],[0,1.5],[-3,.5],[-3,1],[-5,1],[0,3]];
+function playSong(){if(!on)return;stopSong();let t=ac.currentTime+.6;for(const[n,b]of tune){const f=349.23*2**(n/12),l=b*.52;song.push(tone(f,t,l*1.5,.22),tone(f/2,t,l*1.5,.1));t+=l}}
+function stopSong(){for(const o of song)try{o.stop()}catch{}song=[]}
+$('snd').onclick=async()=>{
+  try{if(!ac){ac=new(window.AudioContext||webkitAudioContext)();noise=ac.createBuffer(1,ac.sampleRate*1.5,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}await ac.resume()}catch{return}
+  on=!on;if(!on)stopSong();else beep(880,.15);
+  $('snd').textContent=on?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',on);
+};
+$('try').onclick=()=>{
+  if(sim!==null)return endSim();
+  const s=state(real());if(s.rem<120000&&s.rem>-60000)return; // never cover the real one
+  parts=[];rockets=[];conf=[];stopSong();
+  const y=new Date(real()).getFullYear()+(s.rem>0?1:0);
+  sim=+new Date(y,0,1)-15000-real();prev=null;$('try').textContent='Stop rehearsal';
+};
+if(!document.documentElement.requestFullscreen)$('full').hidden=true;
+$('full').onclick=()=>{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{$('full').textContent='Full screen unavailable'})};
+document.addEventListener('fullscreenchange',()=>$('full').textContent=document.fullscreenElement?'Exit full screen':'Full screen');
+const wake=()=>{if(!document.hidden)navigator.wakeLock?.request('screen').catch(()=>{})};
+document.addEventListener('visibilitychange',wake);wake();
+
+/* ---------- clock check: compare with the Date header of this page's own server ---------- */
+async function sync(){
+  let lo=-1e15,hi=1e15,n=0;
+  try{
+    for(let i=0;i<12;i++){
+      const a=Date.now(),q=await fetch(location.pathname+'?t='+a,{method:'HEAD',cache:'no-store'}),b=Date.now(),D=Date.parse(q.headers.get('date'));
+      if(!q.ok||!D)throw 0; // a cached, frozen Date fails the hi<lo test below
+      lo=Math.max(lo,D-b);hi=Math.min(hi,D+1000-a);n++;
+      await new Promise(f=>setTimeout(f,370));
+    }
+    if(hi<lo||hi-lo>600)throw 0; // cached or jumpy answers: don't trust them
+    const o=(lo+hi)/2,same=lo<=60&&hi>=-60;off=same?0:o;
+    $('sync').textContent=same?"Checked against internet time: this device's clock is right.":`This device's clock is ${(Math.abs(o)/1000).toFixed(1)} seconds ${o>0?'slow':'fast'}. Corrected here.`;
+  }catch{if(!off)$('sync').innerHTML='Running on this device\'s clock, with no broadcast delay. To double-check it, compare with <a href="https://time.gov">time.gov</a>.'}
+}
+sync();setInterval(()=>{const m=now().rem;if(m>120000)sync()},6e5);
+
+// Live stream panel. To build a stream in for everyone, put its YouTube link between these quotes:
+const STREAM='';
+function vid(v){
+  v=v.trim();if(/^[\w-]{11}$/.test(v))return v;
+  try{const u=new URL(/^https?:/i.test(v)?v:'https://'+v),h=u.hostname.replace(/^(www|m|music)\./,'');
+    const id=h==='youtu.be'?u.pathname.slice(1,12):/^youtube(-nocookie)?\.com$/.test(h)?u.searchParams.get('v')||(u.pathname.match(/^\/(?:live|embed|shorts)\/([\w-]{11})/)||[])[1]:'';
+    return /^[\w-]{11}$/.test(id||'')?id:null}catch{return null}
+}
+const store=v=>{try{if(v===undefined)return localStorage.getItem('stream');localStorage.setItem('stream',v)}catch{return null}};
+function show(id){
+  const tv=$('tv');tv.hidden=!id;stage.classList.toggle('live',!!id);
+  if(id)tv.src='https://www.youtube.com/embed/'+id+'?autoplay=1&mute=1&playsinline=1&rel=0';else tv.removeAttribute('src');
+  $('add').textContent=id?'Change stream':'Add live stream';layout();
+}
+$('add').onclick=()=>{$('err').textContent='';$('dlg').showModal()};
+$('can').onclick=()=>$('dlg').close();
+$('rem').onclick=()=>{store('');$('link').value='';show(null);$('dlg').close()};
+$('form').onsubmit=e=>{e.preventDefault();const id=vid($('link').value);if(!id)return $('err').textContent="That isn't a YouTube video link. Copy it from the video's Share button.";store(id);show(id);$('dlg').close()};
+{const saved=store(),id=vid(saved??STREAM);if(id){$('link').value='https://www.youtube.com/watch?v='+id;show(id)}}
+
+// Controls and cursor hide after a few idle seconds
+let idle;const busy=()=>{stage.classList.remove('idle');clearTimeout(idle);idle=setTimeout(()=>stage.classList.add('idle'),6000)};
+for(const e of['pointermove','pointerdown','keydown','focusin'])addEventListener(e,busy);busy();
+
+/* ---------- loop ---------- */
+let prev=null,lt=performance.now(),next=0;
+function frame(ts){
+  const dt=Math.min(.05,(ts-lt)/1000),t=ts/1000;lt=ts;
+  const s=now(),party=s.rem<=0;text(s);
+  if(cityYear!==s.year||lit!==party)drawCity(s.year,party);
+  if(party&&prev!==null&&prev>0){ // the instant of midnight
+    for(let i=0;i<(calm?2:6);i++)burst(spotX(),R(.12,.5)*H,1.15);
+    playSong();
+  }
+  prev=s.rem;
+  if(party){
+    const el=-s.rem/1000; // full show for 15 minutes, then a slower one
+    if(ts>next){launch();if(el<20&&!calm)launch();next=ts+(calm?1500:el<20?R(140,420):el<900?R(350,1100):R(2500,6000))}
+    if(el<60&&!calm&&conf.length<220)for(let i=0;i<3;i++)conf.push({x:R(0,W),y:-10,v:R(60,150),s:R(5,11),p:R(0,6),k:R(2,7),c:['#a8fff0','#fff4f0','#ff8fa3','#ffd166'][R(0,4)|0]});
+  }
+  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  works(dt);
+  g.drawImage(city,0,0,W,H);
+  ball(px,top_+(bot-top_)*clamp(1-s.rem/60000,0,1),t,party);
+  confetti(dt,t);
+  requestAnimationFrame(frame);
+}
+const ro=new ResizeObserver(layout);ro.observe(stage);layout();
+document.fonts?.ready.then(()=>cityYear=0);
+requestAnimationFrame(frame);
+}</script></body></html>
